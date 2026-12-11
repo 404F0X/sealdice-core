@@ -41,6 +41,8 @@ type gameAnnouncementTestAPI struct {
 	sendErr   error
 	deleteErr error
 	emptyID   bool
+	listErr   error
+	listLimit int
 }
 
 func (api *gameAnnouncementTestAPI) SendGroupAnnouncement(groupID, content string) (string, error) {
@@ -60,7 +62,11 @@ func (api *gameAnnouncementTestAPI) SendGroupAnnouncement(groupID, content strin
 }
 
 func (api *gameAnnouncementTestAPI) GetGroupAnnouncements(groupID string) ([]groupAnnouncement, error) {
-	return append([]groupAnnouncement(nil), api.groups[groupID]...), nil
+	announcements := api.groups[groupID]
+	if api.listLimit > 0 && len(announcements) > api.listLimit {
+		announcements = announcements[len(announcements)-api.listLimit:]
+	}
+	return append([]groupAnnouncement(nil), announcements...), api.listErr
 }
 
 func (api *gameAnnouncementTestAPI) DeleteGroupAnnouncement(groupID, id string) error {
@@ -361,5 +367,95 @@ func TestGameAnnouncementCommandKeepsRawBodyAndRejectsPrivate(t *testing.T) {
 	ctx.IsPrivate, msg.MessageType = true, "private"
 	if reply := run(" 私聊团"); !strings.Contains(reply, "仅限群聊") || api.sendCalls != 2 {
 		t.Fatal("private command published an announcement")
+	}
+}
+
+func TestGameAnnouncementPartialListRecoversPositiveMatch(t *testing.T) {
+	manager, storage, api := newGameAnnouncementTestManager()
+	storage.failAt = 2
+	if _, err := runGameAnnouncement(manager, api, "正文"); err == nil {
+		t.Fatal("expected post-publication storage failure")
+	}
+	api.listErr = fmt.Errorf("partial page: %w", errAnnouncementListIncomplete)
+	manager = storage.manager()
+	if _, err := runGameAnnouncement(manager, api, "正文"); err != nil {
+		t.Fatalf("positive match in partial list was rejected: %v", err)
+	}
+	records, _ := manager.load("QQ-Group:1")
+	if api.sendCalls != 1 || records[0].Status != "recruiting" || records[0].AnnouncementID != "announcement-1" {
+		t.Fatalf("partial recovery resent or lost ID: sends=%d records=%#v", api.sendCalls, records)
+	}
+}
+
+func TestGameAnnouncementPartialListMissDoesNotRepublish(t *testing.T) {
+	manager, storage, api := newGameAnnouncementTestManager()
+	storage.failAt = 2
+	if _, err := runGameAnnouncement(manager, api, "正文"); err == nil {
+		t.Fatal("expected post-publication storage failure")
+	}
+	for index := range 20 {
+		api.groups["QQ-Group:1"] = append(api.groups["QQ-Group:1"], groupAnnouncement{
+			GroupID: 1, ID: fmt.Sprintf("other-%d", index), UserID: 10010, Content: "其他公告",
+		})
+	}
+	api.listErr, api.listLimit = errAnnouncementListIncomplete, 20
+	manager = storage.manager()
+	if _, err := runGameAnnouncement(manager, api, "正文"); !errors.Is(err, errAnnouncementListIncomplete) {
+		t.Fatalf("partial miss must remain unresolved: %v", err)
+	}
+	records, _ := manager.load("QQ-Group:1")
+	if api.sendCalls != 1 || records[0].Status != "publishing" || records[0].AnnouncementID != "" {
+		t.Fatalf("partial miss republished or committed: sends=%d records=%#v", api.sendCalls, records)
+	}
+}
+
+func TestGameAnnouncementPartialListDeletesExactOldIDOutsidePage(t *testing.T) {
+	for _, failFirstDelete := range []bool{false, true} {
+		t.Run(fmt.Sprintf("first-delete-fails=%v", failFirstDelete), func(t *testing.T) {
+			manager, storage, api := newGameAnnouncementTestManager()
+			if _, err := runGameAnnouncement(manager, api, "正文"); err != nil {
+				t.Fatal(err)
+			}
+			for index := range 20 {
+				api.groups["QQ-Group:1"] = append(api.groups["QQ-Group:1"], groupAnnouncement{
+					GroupID: 1, ID: fmt.Sprintf("unrelated-%d", index), UserID: 999, Content: "其他公告",
+				})
+			}
+			api.listErr, api.listLimit = errAnnouncementListIncomplete, 20
+			if failFirstDelete {
+				api.deleteErr = errors.New("delete failure")
+			}
+			_, err := runGameAnnouncement(manager, api, "结束")
+			if failFirstDelete {
+				if err == nil {
+					t.Fatal("failed deletion was accepted")
+				}
+				records, _ := manager.load("QQ-Group:1")
+				if records[0].PendingDeleteID != "announcement-1" || records[0].Status != "ended" {
+					t.Fatalf("partial list lost pending old ID: %#v", records)
+				}
+				api.deleteErr = nil
+				manager = storage.manager()
+				_, err = runGameAnnouncement(manager, api, "结束")
+			}
+			if err != nil {
+				t.Fatal(err)
+			}
+			if api.sendCalls != 2 || len(api.deleted) == 0 {
+				t.Fatalf("outside-page cleanup: sends=%d deletes=%#v", api.sendCalls, api.deleted)
+			}
+			for _, deleted := range api.deleted {
+				if deleted != "QQ-Group:1/announcement-1" {
+					t.Fatalf("cleanup deleted another announcement: %s", deleted)
+				}
+			}
+			if len(api.groups["QQ-Group:1"]) != 21 {
+				t.Fatalf("unrelated or ended announcements were lost: count=%d", len(api.groups["QQ-Group:1"]))
+			}
+			records, _ := manager.load("QQ-Group:1")
+			if records[0].PendingDeleteID != "" || records[0].AnnouncementID != "announcement-2" {
+				t.Fatalf("cleanup did not retain current ID: %#v", records)
+			}
+		})
 	}
 }

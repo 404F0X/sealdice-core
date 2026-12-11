@@ -2,6 +2,7 @@ package dice
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
@@ -10,6 +11,18 @@ import (
 
 	milky "github.com/Szzrain/Milky-go-sdk"
 )
+
+func TestMilkyAnnouncementPartialList(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		fmt.Fprint(w, `{"status":"ok","retcode":0,"data":{"is_complete":false,"announcements":[{"group_id":20020,"announcement_id":"visible-id","user_id":10010}]}}`)
+	}))
+	defer server.Close()
+	adapter := &PlatformAdapterMilky{IntentSession: &milky.Session{RestGateway: server.URL, Client: server.Client()}}
+	announcements, err := adapter.GetGroupAnnouncements("QQ-Group:20020")
+	if !errors.Is(err, errAnnouncementListIncomplete) || len(announcements) != 1 || announcements[0].ID != "visible-id" {
+		t.Fatalf("partial list = (%+v, %v)", announcements, err)
+	}
+}
 
 func TestMilkyAnnouncementLifecycle(t *testing.T) {
 	var operations []string
@@ -34,7 +47,7 @@ func TestMilkyAnnouncementLifecycle(t *testing.T) {
 			}
 			fmt.Fprint(w, `{"status":"ok","retcode":0,"data":{"announcement_id":"created-1"}}`)
 		case "/api/get_group_announcement_list":
-			fmt.Fprint(w, `{"status":"ok","retcode":0,"data":{"announcements":[{"group_id":20020,"announcement_id":"created-1","content":"团名","user_id":10010,"time":100}]}}`)
+			fmt.Fprint(w, `{"status":"ok","retcode":0,"data":{"is_complete":true,"announcements":[{"group_id":20020,"announcement_id":"created-1","content":"团名","user_id":10010,"time":100}]}}`)
 		case "/api/delete_group_announcement":
 			if request.ID != "created-1" {
 				t.Errorf("deleted ID = %q", request.ID)

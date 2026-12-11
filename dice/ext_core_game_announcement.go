@@ -143,7 +143,7 @@ func (manager *gameAnnouncementManager) recoverID(groupID string, record *gameAn
 		return "", errors.New("invalid stored announcement group or publisher")
 	}
 	announcements, err := sender.GetGroupAnnouncements(groupID)
-	if err != nil {
+	if err != nil && !errors.Is(err, errAnnouncementListIncomplete) {
 		return "", err
 	}
 	var found string
@@ -156,6 +156,9 @@ func (manager *gameAnnouncementManager) recoverID(groupID string, record *gameAn
 			return "", errors.New("announcement recovery did not identify one exact ID")
 		}
 		found = announcement.ID
+	}
+	if found == "" && errors.Is(err, errAnnouncementListIncomplete) {
+		return "", err
 	}
 	return found, nil
 }
@@ -206,13 +209,15 @@ func (manager *gameAnnouncementManager) cleanup(groupID string, records []gameAn
 			return "团公告 ID 冲突，已停止清理。", errors.New("pending announcement deletion targets the current ID")
 		}
 		announcements, err := sender.GetGroupAnnouncements(groupID)
-		if err != nil {
+		incomplete := errors.Is(err, errAnnouncementListIncomplete)
+		if err != nil && !incomplete {
 			return "结束公告已发布，旧公告核对失败；再次 .开团 结束 可继续清理。", err
 		}
 		numericGroupID, err := strconv.ParseInt(ExtractQQGroupID(groupID), 10, 64)
 		if err != nil {
 			return "群号无效，旧公告待清理。", err
 		}
+		found := false
 		for _, announcement := range announcements {
 			if announcement.ID != current.PendingDeleteID {
 				continue
@@ -220,13 +225,18 @@ func (manager *gameAnnouncementManager) cleanup(groupID string, records []gameAn
 			if announcement.GroupID != numericGroupID || announcement.UserID != current.PublisherID {
 				return "旧公告归属不匹配，已停止清理。", errors.New("pending announcement belongs to another group or publisher")
 			}
+			found = true
+			break
+		}
+		// PendingDeleteID was returned by Send and persisted before cleanup.
+		// A partial list cannot establish its absence; delete that exact ID.
+		if found || incomplete {
 			if err := sender.DeleteGroupAnnouncement(groupID, current.PendingDeleteID); err != nil {
 				return "结束公告已发布，旧公告清理失败；再次 .开团 结束 可继续清理。", err
 			}
-			break
 		}
-		// An absent old ID also means cleanup completed (including a prior
-		// successful deletion whose following storage write failed).
+		// Only a complete list can establish that a previously deleted ID is
+		// already absent after the following storage write failed.
 		current.PendingDeleteID = ""
 		if err := manager.save(groupID, records); err != nil {
 			return "旧公告已清理，但状态保存失败；再次 .开团 结束 可补记。", err

@@ -110,8 +110,12 @@ func (pa *PlatformAdapterMilky) GetGroupAnnouncements(groupID string) ([]groupAn
 	}
 	var result struct {
 		Announcements []groupAnnouncement `json:"announcements"`
+		IsComplete    bool                `json:"is_complete"`
 	}
 	err = pa.announcementRequest("get_group_announcement_list", map[string]any{"group_id": id}, &result)
+	if err == nil && !result.IsComplete {
+		err = errAnnouncementListIncomplete
+	}
 	return result.Announcements, err
 }
 
