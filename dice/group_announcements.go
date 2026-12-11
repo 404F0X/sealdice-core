@@ -1,0 +1,17 @@
+package dice
+
+// groupAnnouncement identifies a single announcement in its group.
+type groupAnnouncement struct {
+	ID      string `json:"announcement_id"`
+	Content string `json:"content"`
+	UserID  int64  `json:"user_id"`
+	Time    int64  `json:"time"`
+}
+
+// groupAnnouncementSender is implemented by adapters that can manage announcements.
+// SendGroupAnnouncement must return the exact ID assigned by the remote service.
+type groupAnnouncementSender interface {
+	SendGroupAnnouncement(groupID, content string) (string, error)
+	GetGroupAnnouncements(groupID string) ([]groupAnnouncement, error)
+	DeleteGroupAnnouncement(groupID, announcementID string) error
+}
