@@ -73,7 +73,7 @@ var DefaultConfig = Config{
 		DefaultCocRuleIndex: 0,
 		MaxExecuteTime:      12,
 		MaxCocCardGen:       5,
-		CocCardMergeForward: false,
+		CocCardMergeForward: true,
 		ExtDefaultSettings:  make([]*ExtDefaultSettingItem, 0),
 	},
 	BanConfig{

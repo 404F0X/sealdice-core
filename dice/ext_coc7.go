@@ -1322,7 +1322,7 @@ func RegisterBuiltinExtCoc7(self *Dice) {
 	cmdCoc := &CmdItemInfo{
 		Name:      "coc",
 		ShortHelp: ".coc [<数量>] // 制卡指令，返回<数量>组人物属性",
-		Help:      "COC制卡指令:\n.coc [<数量>] // 制卡指令，返回<数量>组人物属性",
+		Help:      "COC制卡指令:\n.coc [<数量>] // 制卡指令，返回<数量>组人物属性\n群聊和私聊默认合并为一条聊天记录发送。",
 		Solve: func(ctx *MsgContext, msg *Message, cmdArgs *CmdArgs) CmdExecuteResult {
 			n := cmdArgs.GetArgN(1)
 			val, err := strconv.ParseInt(n, 10, 64)
