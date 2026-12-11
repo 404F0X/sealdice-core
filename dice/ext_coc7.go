@@ -1322,7 +1322,7 @@ func RegisterBuiltinExtCoc7(self *Dice) {
 	cmdCoc := &CmdItemInfo{
 		Name:      "coc",
 		ShortHelp: ".coc [<数量>] // 制卡指令，返回<数量>组人物属性",
-		Help:      "COC制卡指令:\n.coc [<数量>] // 制卡指令，返回<数量>组人物属性",
+		Help:      "COC制卡指令:\n.coc [<数量>] // 制卡指令，返回<数量>组人物属性\n群聊默认合并为一条聊天记录发送。",
 		Solve: func(ctx *MsgContext, msg *Message, cmdArgs *CmdArgs) CmdExecuteResult {
 			n := cmdArgs.GetArgN(1)
 			val, err := strconv.ParseInt(n, 10, 64)
@@ -1352,7 +1352,7 @@ func RegisterBuiltinExtCoc7(self *Dice) {
 			VarSetValueStr(ctx, "$t制卡结果文本", info)
 			text := DiceFormatTmpl(ctx, "COC:制卡")
 			// fmt.Sprintf("<%s>的七版COC人物作成:\n%s", ctx.Player.Name, info)
-			if ctx.Dice.Config.CocCardMergeForward {
+			if ctx.Dice.Config.CocCardMergeForward && msg.MessageType == "group" {
 				title := fmt.Sprintf("<%s>的COC7制卡结果", ctx.Player.Name)
 				if TryReplyToSenderMergedForward(ctx, msg, title, ss) {
 					return CmdExecuteResult{Matched: true, Solved: true}
