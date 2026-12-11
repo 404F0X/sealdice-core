@@ -106,19 +106,19 @@ func TestGameAnnouncementNormalLifecyclePermissionsAndHistory(t *testing.T) {
 	if api.groups["QQ-Group:1"][1].Content != gameAnnouncementContent(&records[0], false) {
 		t.Fatal("recruiting announcement lost body/marker")
 	}
-	if reply, err := manager.execute("QQ-Group:1", "QQ:30", "Bob", 49, 10010, "结束", api); err != nil || !strings.Contains(reply, "只有本团创建者") {
+	if reply, err := manager.execute("QQ-Group:1", "QQ:30", "Bob", 49, 10010, "人满", api); err != nil || !strings.Contains(reply, "只有本团创建者") {
 		t.Fatalf("non-owner ended game: reply=%q err=%v", reply, err)
 	}
 	if api.sendCalls != 1 || len(api.deleted) != 0 {
 		t.Fatal("unauthorized end changed announcements")
 	}
-	if reply, err := runGameAnnouncement(manager, api, "想覆盖旧团"); err != nil || !strings.Contains(reply, "已有未结束") || api.sendCalls != 1 {
+	if reply, err := runGameAnnouncement(manager, api, "想覆盖旧团"); err != nil || !strings.Contains(reply, "已有未满员") || api.sendCalls != 1 {
 		t.Fatal("active game was overwritten")
 	}
 	if reply, err := manager.execute("QQ-Group:1", "QQ:30", "Bob", 0, 10010, "", nil); err != nil || !strings.Contains(reply, "招募中") || !strings.Contains(reply, body) {
 		t.Fatalf("member query failed: %q %v", reply, err)
 	}
-	if _, err := manager.execute("QQ-Group:1", "QQ:30", "Bob", 50, 10010, "结束", api); err != nil {
+	if _, err := manager.execute("QQ-Group:1", "QQ:30", "Bob", 50, 10010, "人满", api); err != nil {
 		t.Fatal(err)
 	}
 	records, _ = manager.load("QQ-Group:1")
@@ -173,7 +173,7 @@ func TestGameAnnouncementStorageSurvivesReopenAndGroupIsolation(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	if _, err := runGameAnnouncement(manager, api, "结束"); err != nil {
+	if _, err := runGameAnnouncement(manager, api, "人满"); err != nil {
 		t.Fatal(err)
 	}
 	if err := ext.StorageClose(); err != nil {
@@ -243,7 +243,7 @@ func TestGameAnnouncementStorageFailuresRecoverWithoutLosingRemoteID(t *testing.
 				if _, err := runGameAnnouncement(manager, api, body); err != nil {
 					t.Fatal(err)
 				}
-				body = "结束"
+				body = "人满"
 			}
 			if _, err := runGameAnnouncement(manager, api, body); err == nil || api.sendCalls != failure.wantSends {
 				t.Fatalf("write failure: sends=%d err=%v", api.sendCalls, err)
@@ -273,7 +273,7 @@ func TestGameAnnouncementDeleteFailureRetriesOnlyStoredOldID(t *testing.T) {
 		t.Fatal(err)
 	}
 	api.deleteErr = errors.New("delete failure")
-	if _, err := runGameAnnouncement(manager, api, "结束"); err == nil {
+	if _, err := runGameAnnouncement(manager, api, "人满"); err == nil {
 		t.Fatal("failed deletion was reported as completed")
 	}
 	records, _ := manager.load("QQ-Group:1")
@@ -285,7 +285,7 @@ func TestGameAnnouncementDeleteFailureRetriesOnlyStoredOldID(t *testing.T) {
 	}
 	api.deleteErr = nil
 	manager = storage.manager()
-	if _, err := runGameAnnouncement(manager, api, "结束"); err != nil || api.sendCalls != 2 {
+	if _, err := runGameAnnouncement(manager, api, "人满"); err != nil || api.sendCalls != 2 {
 		t.Fatalf("cleanup republished ended announcement: %v", err)
 	}
 	if len(api.deleted) != 2 || api.deleted[0] != "QQ-Group:1/announcement-1" || api.deleted[1] != api.deleted[0] {
@@ -313,7 +313,7 @@ func TestGameAnnouncementRecoveryChecksGroupPublisherAndExactMarker(t *testing.T
 	if records[0].AnnouncementID != original.ID || api.sendCalls != 1 {
 		t.Fatalf("adopted wrong announcement: %#v", records)
 	}
-	if reply, err := manager.execute("QQ-Group:1", "QQ:20", "Alice", 100, 999, "结束", api); err != nil || !strings.Contains(reply, "原账号") || api.sendCalls != 1 {
+	if reply, err := manager.execute("QQ-Group:1", "QQ:20", "Alice", 100, 999, "人满", api); err != nil || !strings.Contains(reply, "原账号") || api.sendCalls != 1 {
 		t.Fatal("a different publisher account mutated the game")
 	}
 }
@@ -336,8 +336,8 @@ func TestGameAnnouncementCommandKeepsRawBodyAndRejectsPrivate(t *testing.T) {
 	msg := &Message{Platform: "QQ", MessageType: "group", GroupID: "QQ-Group:1", Sender: SenderBase{UserID: "QQ:20", Nickname: "Alice"}}
 	run := func(body string) string {
 		t.Helper()
-		msg.Message = ".开团" + body
-		arguments := CommandParse(msg.Message, []string{"开团"}, []string{"."}, "QQ", false)
+		msg.Message = ".挂团" + body
+		arguments := CommandParse(msg.Message, []string{"挂团"}, []string{"."}, "QQ", false)
 		if arguments == nil {
 			t.Fatal("command did not parse")
 		}
@@ -354,15 +354,24 @@ func TestGameAnnouncementCommandKeepsRawBodyAndRejectsPrivate(t *testing.T) {
 	if reply := run(""); !strings.Contains(reply, "还没有团") {
 		t.Fatal(reply)
 	}
-	body := "help  开团说明\n--时间=周六  八点"
+	body := "help  挂团说明\n--时间=周六  八点"
 	if reply := run(" " + body); !strings.Contains(reply, "已发布招募公告") || !strings.Contains(api.groups["QQ-Group:1"][0].Content, body) {
 		t.Fatal("command changed raw multiline body")
 	}
 	if reply := run(""); !strings.Contains(reply, "招募中") || !strings.Contains(reply, body) {
 		t.Fatal("query lost current state/body")
 	}
-	if reply := run(" 结束"); !strings.Contains(reply, "本团已结束") || api.sendCalls != 2 {
+	if reply := run(" 人满"); !strings.Contains(reply, "本团已满员") || api.sendCalls != 2 {
 		t.Fatal(reply)
+	}
+	if !strings.HasPrefix(api.groups["QQ-Group:1"][0].Content, "【已满员】\n") {
+		t.Fatal("full announcement lost its visible status")
+	}
+	if reply := run(""); !strings.Contains(reply, "状态：已满员") {
+		t.Fatal(reply)
+	}
+	if reply := run(" 人满"); !strings.Contains(reply, "本团已经满员") || api.sendCalls != 2 {
+		t.Fatal("repeating full command republished the announcement")
 	}
 	ctx.IsPrivate, msg.MessageType = true, "private"
 	if reply := run(" 私聊团"); !strings.Contains(reply, "仅限群聊") || api.sendCalls != 2 {
@@ -425,7 +434,7 @@ func TestGameAnnouncementPartialListDeletesExactOldIDOutsidePage(t *testing.T) {
 			if failFirstDelete {
 				api.deleteErr = errors.New("delete failure")
 			}
-			_, err := runGameAnnouncement(manager, api, "结束")
+			_, err := runGameAnnouncement(manager, api, "人满")
 			if failFirstDelete {
 				if err == nil {
 					t.Fatal("failed deletion was accepted")
@@ -436,7 +445,7 @@ func TestGameAnnouncementPartialListDeletesExactOldIDOutsidePage(t *testing.T) {
 				}
 				api.deleteErr = nil
 				manager = storage.manager()
-				_, err = runGameAnnouncement(manager, api, "结束")
+				_, err = runGameAnnouncement(manager, api, "人满")
 			}
 			if err != nil {
 				t.Fatal(err)

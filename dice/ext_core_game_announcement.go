@@ -31,7 +31,7 @@ type gameAnnouncementManager struct {
 func gameAnnouncementContent(record *gameAnnouncementRecord, ended bool) string {
 	label := "招募中"
 	if ended {
-		label = "已结束"
+		label = "已满员"
 	}
 	return fmt.Sprintf("【%s】\n%s\n\n团号：%s", label, record.Body, record.GameID)
 }
@@ -72,7 +72,7 @@ func (manager *gameAnnouncementManager) execute(groupID, actorID, actorName stri
 		if current == nil {
 			return "本群还没有团记录。", nil
 		}
-		label := map[string]string{"publishing": "招募公告待确认", "recruiting": "招募中", "ending": "结束公告待确认", "ended": "已结束"}[current.Status]
+		label := map[string]string{"publishing": "招募公告待确认", "recruiting": "招募中", "ending": "满员公告待确认", "ended": "已满员"}[current.Status]
 		if current.PendingDeleteID != "" {
 			label += "；旧公告待清理"
 		}
@@ -81,30 +81,30 @@ func (manager *gameAnnouncementManager) execute(groupID, actorID, actorName stri
 	if sender == nil {
 		return "当前连接不支持群公告。", nil
 	}
-	if current != nil && (body == "结束" || current.Status != "ended" || current.PendingDeleteID != "") && current.PublisherID != publisherID {
+	if current != nil && (body == "人满" || current.Status != "ended" || current.PendingDeleteID != "") && current.PublisherID != publisherID {
 		return "此团由其他骰子账号发布，请使用原账号处理。", nil
 	}
-	if body == "结束" {
+	if body == "人满" {
 		if current == nil {
 			return "本群还没有团记录。", nil
 		}
 		if actorID != current.CreatorID && privilege < 50 {
-			return "只有本团创建者或群管理员可以结束。", nil
+			return "只有本团创建者或群管理员可以标记人满。", nil
 		}
 		switch current.Status {
 		case "ended":
 			if current.PendingDeleteID == "" {
-				return "本团已经结束。", nil
+				return "本团已经满员。", nil
 			}
 			return manager.cleanup(groupID, records, sender)
 		case "publishing":
-			return "招募公告尚未确认，请先用原开团正文重试。", nil
+			return "招募公告尚未确认，请先用原挂团正文重试。", nil
 		case "ending":
 			return manager.publish(groupID, records, sender, true, true)
 		case "recruiting":
 			current.Status = "ending"
 			if err := manager.save(groupID, records); err != nil {
-				return "结束请求保存失败，请稍后重试。", err
+				return "满员请求保存失败，请稍后重试。", err
 			}
 			return manager.publish(groupID, records, sender, true, false)
 		default:
@@ -115,7 +115,7 @@ func (manager *gameAnnouncementManager) execute(groupID, actorID, actorName stri
 		if current.Status == "publishing" && current.Body == body && (actorID == current.CreatorID || privilege >= 50) {
 			return manager.publish(groupID, records, sender, false, true)
 		}
-		return "本群已有未结束的团或旧公告待清理，请先使用 .开团 结束。", nil
+		return "本群已有未满员的团或旧公告待清理，请先使用 .挂团 人满。", nil
 	}
 	if publisherID <= 0 {
 		return "无法取得本骰账号，未发布公告。", errors.New("missing announcement publisher ID")
@@ -185,7 +185,7 @@ func (manager *gameAnnouncementManager) publish(groupID string, records []gameAn
 	}
 	if ended {
 		if id == current.AnnouncementID {
-			return "结束公告 ID 与旧公告相同，已停止清理。", errors.New("ended announcement reused the prior ID")
+			return "满员公告 ID 与旧公告相同，已停止清理。", errors.New("ended announcement reused the prior ID")
 		}
 		current.PendingDeleteID, current.Status = current.AnnouncementID, "ended"
 	} else {
@@ -211,7 +211,7 @@ func (manager *gameAnnouncementManager) cleanup(groupID string, records []gameAn
 		announcements, err := sender.GetGroupAnnouncements(groupID)
 		incomplete := errors.Is(err, errAnnouncementListIncomplete)
 		if err != nil && !incomplete {
-			return "结束公告已发布，旧公告核对失败；再次 .开团 结束 可继续清理。", err
+			return "满员公告已发布，旧公告核对失败；再次 .挂团 人满 可继续清理。", err
 		}
 		numericGroupID, err := strconv.ParseInt(ExtractQQGroupID(groupID), 10, 64)
 		if err != nil {
@@ -232,36 +232,36 @@ func (manager *gameAnnouncementManager) cleanup(groupID string, records []gameAn
 		// A partial list cannot establish its absence; delete that exact ID.
 		if found || incomplete {
 			if err := sender.DeleteGroupAnnouncement(groupID, current.PendingDeleteID); err != nil {
-				return "结束公告已发布，旧公告清理失败；再次 .开团 结束 可继续清理。", err
+				return "满员公告已发布，旧公告清理失败；再次 .挂团 人满 可继续清理。", err
 			}
 		}
 		// Only a complete list can establish that a previously deleted ID is
 		// already absent after the following storage write failed.
 		current.PendingDeleteID = ""
 		if err := manager.save(groupID, records); err != nil {
-			return "旧公告已清理，但状态保存失败；再次 .开团 结束 可补记。", err
+			return "旧公告已清理，但状态保存失败；再次 .挂团 人满 可补记。", err
 		}
 	}
-	return "本团已结束，结束公告和团记录已保留。", nil
+	return "本团已满员，满员公告和团记录已保留。", nil
 }
 
 func newGameAnnouncementCommand(ext *ExtInfo) *CmdItemInfo {
 	manager := &gameAnnouncementManager{get: ext.StorageGet, set: ext.StorageSet}
 	return &CmdItemInfo{
-		Name: "开团", ShortHelp: ".开团 // 查询；.开团 <正文> // 发布招募公告；.开团 结束",
-		Help:              ".开团 <正文> // 发布招募公告\n.开团 // 查询本群当前团状态\n.开团 结束 // 创建者或群管理员结束本团并保留结束公告",
+		Name: "挂团", ShortHelp: ".挂团 // 查询；.挂团 <正文> // 发布招募公告；.挂团 人满",
+		Help:              ".挂团 <正文> // 发布招募公告\n.挂团 // 查询本群当前团状态\n.挂团 人满 // 创建者或群管理员标记人满并保留满员公告",
 		DisabledInPrivate: true,
 		Solve: func(ctx *MsgContext, msg *Message, arguments *CmdArgs) CmdExecuteResult {
 			result := CmdExecuteResult{Matched: true, Solved: true}
 			if ctx.IsPrivate || msg.MessageType != "group" || msg.GroupID == "" {
-				ReplyToSender(ctx, msg, "开团仅限群聊使用。")
+				ReplyToSender(ctx, msg, "挂团仅限群聊使用。")
 				return result
 			}
 			sender, _ := ctx.EndPoint.Adapter.(groupAnnouncementSender)
 			reply, err := manager.execute(msg.GroupID, msg.Sender.UserID, msg.Sender.Nickname,
 				ctx.PrivilegeLevel, ExtractQQEmitterUserID(ctx.EndPoint.UserID), strings.TrimSpace(arguments.RawArgs), sender)
 			if err != nil {
-				ctx.Dice.Logger.Errorf("开团公告操作失败: %v", err)
+				ctx.Dice.Logger.Errorf("挂团公告操作失败: %v", err)
 			}
 			ReplyToSender(ctx, msg, reply)
 			return result
