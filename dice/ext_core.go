@@ -63,6 +63,7 @@ func RegisterBuiltinExtCore(dice *Dice) {
 
 	theExt.CmdMap = map[string]*CmdItemInfo{
 		"team": cmdTeam,
+		"线索": newClueCommand(theExt),
 	}
 
 	dice.RegisterExtension(theExt)
