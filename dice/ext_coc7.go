@@ -48,6 +48,7 @@ func cardRuleCheck(mctx *MsgContext, msg *Message) *GameSystemTemplate {
 }
 
 func RegisterBuiltinExtCoc7(self *Dice) {
+	luckyCards := &cocLuckyCards{}
 	// 初始化疯狂列表
 	reFear := regexp.MustCompile(`(\d+)\)\s+([^\n]+)`)
 	m := reFear.FindAllStringSubmatch(fearListText, -1)
@@ -1337,9 +1338,14 @@ func RegisterBuiltinExtCoc7(self *Dice) {
 				val = ctx.Dice.Config.MaxCocCardGen
 			}
 
+			luckyIndex := luckyCards.take(msg.Sender.UserID, val, ctx.Roll64)
 			var ss []string
-			for range val {
-				result := ctx.EvalFString(`力量:{力量=3d6*5} 敏捷:{敏捷=3d6*5} 意志:{意志=3d6*5}\n体质:{体质=3d6*5} 外貌:{外貌=3d6*5} 教育:{教育=(2d6+6)*5}\n体型:{体型=(2d6+6)*5} 智力:{智力=(2d6+6)*5} 幸运:{幸运=3d6*5}\nHP:{(体质+体型)/10} <DB:{(力量 + 体型) < 65 ? -2, (力量 + 体型) < 85 ? -1, (力量 + 体型) < 125 ? 0, (力量 + 体型) < 165 ? '1d4', (力量 + 体型) < 205 ? '1d6'}> [{力量+敏捷+意志+体质+外貌+教育+体型+智力}/{力量+敏捷+意志+体质+外貌+教育+体型+智力+幸运}]`, nil)
+			for index := range val {
+				expression := cocCardExpression
+				if index == luckyIndex {
+					expression = cocLuckyExpression(expression, ctx.Roll64)
+				}
+				result := ctx.EvalFString(expression, nil)
 				if result.vm.Error != nil {
 					break
 				}
@@ -1364,12 +1370,13 @@ func RegisterBuiltinExtCoc7(self *Dice) {
 	}
 
 	theExt := &ExtInfo{
-		Name:       "coc7",
-		Version:    "1.0.0",
-		Brief:      "第七版克苏鲁的呼唤TRPG跑团指令集",
-		AutoActive: true,
-		Author:     "木落",
-		Official:   true,
+		Name:              "coc7",
+		OnMessageReceived: luckyCards.observe,
+		Version:           "1.0.0",
+		Brief:             "第七版克苏鲁的呼唤TRPG跑团指令集",
+		AutoActive:        true,
+		Author:            "木落",
+		Official:          true,
 		ConflictWith: []string{
 			"dnd5e",
 		},
