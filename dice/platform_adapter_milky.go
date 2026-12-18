@@ -137,17 +137,47 @@ func (pa *PlatformAdapterMilky) GetGroupInfoAsync(groupID string) {
 		log.Warnf("Group info for %s is nil", groupID)
 		return
 	}
+	pa.updateGroupInfoName(groupID, groupInfoMilky.Name)
+}
+
+func (pa *PlatformAdapterMilky) GetGroupInfoBatch(groupIDs []string) {
+	log := zap.S().Named(logger.LogKeyAdapter)
+	requested := make(map[int64]string, len(groupIDs))
+	for _, groupID := range groupIDs {
+		id, err := strconv.ParseInt(ExtractQQGroupID(groupID), 10, 64)
+		if err != nil {
+			log.Errorf("Invalid group ID %s: %v", groupID, err)
+			continue
+		}
+		requested[id] = groupID
+	}
+	if len(requested) == 0 {
+		return
+	}
+	groups, err := pa.IntentSession.GetGroupList(true)
+	if err != nil {
+		log.Errorf("Failed to refresh group info batch: %v", err)
+		return
+	}
+	for _, group := range groups {
+		if groupID, ok := requested[group.GroupId]; ok {
+			pa.updateGroupInfoName(groupID, group.Name)
+		}
+	}
+}
+
+func (pa *PlatformAdapterMilky) updateGroupInfoName(groupID, groupName string) {
 	dm := pa.EndPoint.Session.Parent.Parent
 	dm.GroupNameCache.Store(groupID, &GroupNameCacheItem{
-		Name: groupInfoMilky.Name,
+		Name: groupName,
 		time: time.Now().Unix(),
 	})
 	session := pa.EndPoint.Session
 	groupInfo, ok := session.ServiceAtNew.Load(groupID)
 	if ok {
-		if groupInfoMilky.Name != groupInfo.GroupName {
+		if groupName != groupInfo.GroupName {
 			// 更新群名
-			groupInfo.GroupName = groupInfoMilky.Name
+			groupInfo.GroupName = groupName
 			groupInfo.MarkDirty(session.Parent)
 		}
 	}

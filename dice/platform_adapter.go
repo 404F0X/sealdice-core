@@ -33,6 +33,12 @@ type PlatformAdapter interface {
 	RecallMessage(ctx *MsgContext, msgID string)
 }
 
+// groupInfoBatchRefresher lets one periodic refresh share an upstream group list.
+// The caller has already selected the groups using its normal refresh gates.
+type groupInfoBatchRefresher interface {
+	GetGroupInfoBatch(groupIDs []string)
+}
+
 // 实现检查
 var (
 	_ PlatformAdapter = (*PlatformAdapterGocq)(nil)

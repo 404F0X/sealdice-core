@@ -447,6 +447,8 @@ func (d *Dice) Init(operator engine.DatabaseOperator, uiWriter *logger.UIWriter)
 			// 自动更新群信息
 			for _, i := range d.ImSession.EndPoints {
 				if i.Enable {
+					batchRefresher, canBatch := i.Adapter.(groupInfoBatchRefresher)
+					var groupIDs []string
 					// Pinenutn: Range模板 ServiceAtNew重构代码
 					d.ImSession.ServiceAtNew.Range(func(key string, groupInfo *GroupInfo) bool {
 						// Pinenutn: ServiceAtNew重构
@@ -459,12 +461,19 @@ func (d *Dice) Init(operator engine.DatabaseOperator, uiWriter *logger.UIWriter)
 							if now-atomic.LoadInt64(&groupInfo.RecentDiceSendTime) < 60 {
 								// 在群内存在，且开启时，且不在刷新CD中
 								if groupInfo.DiceIDExistsMap.Exists(diceID) && groupInfo.DiceIDActiveMap.Exists(diceID) && d.Parent.ShouldRefreshGroupInfo(key) {
-									i.Adapter.GetGroupInfoAsync(key)
+									if canBatch {
+										groupIDs = append(groupIDs, key)
+									} else {
+										i.Adapter.GetGroupInfoAsync(key)
+									}
 								}
 							}
 						}
 						return true
 					})
+					if len(groupIDs) > 0 {
+						batchRefresher.GetGroupInfoBatch(groupIDs)
+					}
 				}
 			}
 		}
